@@ -4,6 +4,7 @@ import { resolveQuorum, verifyViaArweave } from '../../src/resolve.js';
 import { generateIssuerKeys } from '../../src/bbs.js';
 import { buildDidDocument } from '../../src/did.js';
 import { issueCredential, createPresentation } from '../../src/credential.js';
+import * as raw from '../../src/credential-raw.js';
 
 // Fake gateways: map url -> body (string) or Error
 const stubFetch = (table) => async (url) => {
@@ -38,9 +39,9 @@ test('verifyViaArweave: end-to-end with stub gateways; rejects substituted DID d
   const issuerDid = 'did:arweave:WALLET';
   const doc = buildDidDocument({ walletAddress: 'WALLET', publicKey: keys.publicKey });
   const credential = await issueCredential({
-    issuerDid, issuerKeys: keys, subject: { id: 'did:key:z1', name: 'Alice', age: '25' }, credentialId: 'urn:uuid:1'
+    issuerDid, issuerKeys: keys, subject: { name: 'Alice', age: '25' }
   });
-  const presentation = await createPresentation({ credential, issuerPublicKey: keys.publicKey, revealKeys: ['age'], nonce: 'N' });
+  const presentation = await createPresentation({ credential, revealKeys: ['age'], nonce: 'N' });
   const gateways = ['g1', 'g2', 'g3'];
   const target = { arnsName: 'issuer' };
   const good = Object.fromEntries(gateways.map((g) => [`https://issuer.${g}`, JSON.stringify(doc)]));
@@ -59,4 +60,17 @@ test('verifyViaArweave: end-to-end with stub gateways; rejects substituted DID d
   const otherDoc = buildDidDocument({ walletAddress: 'OTHER', publicKey: keys.publicKey });
   const other = Object.fromEntries(gateways.map((g) => [`https://issuer.${g}`, JSON.stringify(otherDoc)]));
   await assert.rejects(verifyViaArweave({ presentation, nonce: 'N', target, gateways, fetchImpl: stubFetch(other) }), /DID mismatch/);
+});
+
+test('verifyViaArweave: raw baseline format is still supported with format: "raw"', async () => {
+  const keys = await generateIssuerKeys();
+  const doc = buildDidDocument({ walletAddress: 'WALLET', publicKey: keys.publicKey });
+  const credential = await raw.issueCredential({
+    issuerDid: doc.id, issuerKeys: keys, subject: { id: 'did:key:z1', name: 'Alice', age: '25' }, credentialId: 'urn:uuid:1'
+  });
+  const presentation = await raw.createPresentation({ credential, issuerPublicKey: keys.publicKey, revealKeys: ['age'], nonce: 'N' });
+  const gateways = ['g1', 'g2'];
+  const table = Object.fromEntries(gateways.map((g) => [`https://${g}/TX`, JSON.stringify(doc)]));
+  const r = await verifyViaArweave({ presentation, nonce: 'N', target: { txId: 'TX' }, gateways, fetchImpl: stubFetch(table), format: 'raw' });
+  assert.equal(r.verified, true);
 });

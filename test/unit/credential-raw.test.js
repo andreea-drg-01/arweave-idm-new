@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateIssuerKeys } from '../../src/bbs.js';
-import { issueCredential, createPresentation, verifyPresentation } from '../../src/credential.js';
+import { issueCredential, createPresentation, verifyPresentation } from '../../src/credential-raw.js';
 
 const issuerDid = 'did:arweave:TEST_WALLET_ADDRESS';
 const subject = { id: 'did:key:z6MkAliceEphemeral', name: 'Alice', age: '25' };

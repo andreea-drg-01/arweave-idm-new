@@ -1,7 +1,7 @@
 {
   "name": "arweave-idm",
   "version": "0.1.0",
-  "description": "Prototype self-sovereign identity management on Arweave: DID documents on Arweave, ArNS resolution, BBS selective-disclosure credentials.",
+  "description": "Prototype self-sovereign identity management on Arweave: DID documents on Arweave, ArNS resolution, W3C VC 2.0 credentials with bbs-2023 selective disclosure.",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "test:unit": "node --test \"test/unit/*.test.js\"",
     "test:e2e": "node --test \"test/e2e/*.test.js\"",
     "bench:crypto": "node bench/crypto.js",
+    "bench:vc": "node bench/vc.js",
     "mainnet:cost": "node scripts/mainnet/01-cost.js",
     "mainnet:latency": "node scripts/mainnet/02-gateway-latency.js",
     "mainnet:publish-did": "node scripts/mainnet/03-publish-did.js",
@@ -19,9 +20,16 @@
     "mainnet:verify": "node scripts/mainnet/05-e2e-verify.js"
   },
   "dependencies": {
+    "@digitalbazaar/bbs-2023-cryptosuite": "^2.0.1",
     "@digitalbazaar/bbs-signatures": "latest",
+    "@digitalbazaar/bls12-381-multikey": "^2.1.0",
+    "@digitalbazaar/credentials-context": "^3.2.0",
+    "@digitalbazaar/data-integrity": "^2.5.0",
+    "@digitalbazaar/multikey-context": "^2.0.1",
     "arweave": "latest",
-    "bs58": "latest"
+    "bs58": "latest",
+    "did-context": "^3.1.1",
+    "jsonld-signatures": "^11.6.0"
   },
   "devDependencies": {
     "arlocal": "^1.1.66"

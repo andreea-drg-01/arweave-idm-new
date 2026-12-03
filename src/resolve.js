@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { issuerKeyFromDoc } from './did.js';
 import { verifyPresentation } from './credential.js';
+import { verifyPresentation as verifyRawPresentation } from './credential-raw.js';
 
 export const dataUrl = (gateway, txId) => `https://${gateway}/${txId}`;
 export const arnsUrl = (gateway, name) => `https://${name}.${gateway}`;
@@ -60,17 +61,20 @@ export async function resolveQuorum({ urls, minAgree = 2, timeoutMs = 10000, fet
  * Full verifier read path: resolve issuer DID document (ArNS name or tx id) through a
  * gateway quorum, bind it to presentation.issuer, extract the key, verify the proof.
  * `target` is { arnsName } or { txId }. Returns { verified, timingsMs, resolution }.
+ * `format` is 'bbs-2023' (W3C Data Integrity, default) or 'raw' (src/credential-raw.js baseline).
  */
-export async function verifyViaArweave({ presentation, nonce, target, gateways, minAgree = 2, fetchImpl = fetch }) {
+export async function verifyViaArweave({ presentation, nonce, target, gateways, minAgree = 2, fetchImpl = fetch, format = 'bbs-2023' }) {
   const t0 = performance.now();
   const urls = gateways.map((g) => (target.arnsName ? arnsUrl(g, target.arnsName) : dataUrl(g, target.txId)));
   const resolution = await resolveQuorum({ urls, minAgree, fetchImpl });
   const t1 = performance.now();
 
   const doc = resolution.doc;
-  if (doc.id !== presentation.issuer) throw new Error(`DID mismatch: document ${doc.id} vs presentation ${presentation.issuer}`);
-  const issuerPublicKey = issuerKeyFromDoc(doc);
-  const verified = await verifyPresentation({ presentation, issuerPublicKey, nonce });
+  const issuer = typeof presentation.issuer === 'object' ? presentation.issuer?.id : presentation.issuer;
+  if (doc.id !== issuer) throw new Error(`DID mismatch: document ${doc.id} vs presentation ${issuer}`);
+  const verified = format === 'raw'
+    ? await verifyRawPresentation({ presentation, issuerPublicKey: issuerKeyFromDoc(doc), nonce })
+    : await verifyPresentation({ presentation, didDocument: doc, nonce });
   const t2 = performance.now();
   return { verified, timingsMs: { resolve: t1 - t0, verify: t2 - t1, total: t2 - t0 }, resolution };
 }
