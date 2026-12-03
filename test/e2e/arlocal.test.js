@@ -42,17 +42,17 @@ test('publish issuer DID document, resolve via (simulated) ArNS, verify a presen
   assert.ok(bytes > 0);
 
   const credential = await issueCredential({
-    issuerDid: doc.id, issuerKeys, subject: { id: 'did:key:zHolder', name: 'Alice', age: '25' }, credentialId: 'urn:uuid:42'
+    issuerDid: doc.id, issuerKeys, subject: { name: 'Alice', age: '25' }
   });
   const presentation = await createPresentation({
-    credential, issuerPublicKey: issuerKeys.publicKey, revealKeys: ['age'], nonce: 'verifier-nonce'
+    credential, revealKeys: ['age'], nonce: 'verifier-nonce'
   });
 
   // Verifier: resolve name -> tx -> document -> key
   const fetched = await fetchJsonByTxId(arweave, arns.get('issuer'));
   assert.deepEqual(fetched, doc);
   const ok = await verifyPresentation({
-    presentation, issuerPublicKey: issuerKeyFromDoc(fetched), nonce: 'verifier-nonce'
+    presentation, didDocument: fetched, nonce: 'verifier-nonce'
   });
   assert.equal(ok, true);
 });
@@ -66,9 +66,9 @@ test('key rotation: update = new tx + pointer change; old version stays retrieva
 
   const issuerDid = `did:arweave:${address}`;
   const credOld = await issueCredential({
-    issuerDid, issuerKeys: oldKeys, subject: { id: 'did:key:z1', name: 'Bob', age: '30' }, credentialId: 'urn:uuid:7'
+    issuerDid, issuerKeys: oldKeys, subject: { name: 'Bob', age: '30' }
   });
-  const presOld = await createPresentation({ credential: credOld, issuerPublicKey: oldKeys.publicKey, revealKeys: ['age'], nonce: 'n' });
+  const presOld = await createPresentation({ credential: credOld, revealKeys: ['age'], nonce: 'n' });
 
   // rotate
   const v2 = await publishJson(arweave, jwk, buildDidDocument({ walletAddress: address, publicKey: newKeys.publicKey }));
@@ -81,7 +81,7 @@ test('key rotation: update = new tx + pointer change; old version stays retrieva
   assert.deepEqual(issuerKeyFromDoc(oldDoc), oldKeys.publicKey);
   // ...but resolution returns the current key, so credentials signed with the old key no longer verify
   const current = await fetchJsonByTxId(arweave, arns.get('rotating'));
-  assert.equal(await verifyPresentation({ presentation: presOld, issuerPublicKey: issuerKeyFromDoc(current), nonce: 'n' }), false);
+  assert.equal(await verifyPresentation({ presentation: presOld, didDocument: current, nonce: 'n' }), false);
 });
 
 test('status list can be published and read back', async () => {
