@@ -136,3 +136,8 @@ environment block from the `.json` files; state the AR/USD rate and date used fo
 * Holder DIDs are intentionally **not** published on Arweave (permanent, linkable); use ephemeral `did:key`.
 
 See `docs/did-arweave-spec.md` for the DID method draft.
+
+Acknowledgements
+This list was developed as part of the [PATTERN](https://chistera-pattern.github.io/) research project.
+
+This work was supported by a grant of the Ministry of Research, Innovation and Digitalization, CNCS/CCCDI - UEFISCDI, project number ERANET-CHISTERA-IV-PATTERN, within PNCDI IV. [PATTERN (UB)](https://sites.google.com/unibuc.ro/patternub)
