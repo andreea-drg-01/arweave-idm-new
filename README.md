@@ -17,12 +17,12 @@ and adds tests and measurement tooling.
 
 | Component | State |
 |---|---|
-| Unit tests, raw BBS baseline, DID document, status list, gateway quorum | 18/18 passed before the `bbs-2023` change (Node v24.22.1, Windows 11) |
-| Unit tests for `bbs-2023` credentials (`test/unit/credential.test.js`) and the updated resolver tests | written, **not yet run** (see point 5) |
+| Unit tests (`bbs-2023` credentials, raw BBS baseline, DID document, status list, gateway quorum, verifier path for both formats) | **33/33 pass** (Node v24.22.1, Windows 11) |
 | End-to-end test on ArLocal (`npm run test:e2e`) | **fails** on Node v24.22.1 / Windows 11 (x64): ArLocal cannot start, its native `sqlite3` binding is missing (`Could not locate the bindings file`); not resolved, see point 4 |
 | Cryptographic benchmark, raw BBS (`bench/crypto.js`) | done; results in `results/published/`, figures in `figures/` |
-| Credential benchmark, `bbs-2023` (`bench/vc.js`) | written, **not yet run** |
-| Mainnet scripts (`scripts/mainnet/`) | written, **not yet run** |
+| Credential benchmark, `bbs-2023` (`bench/vc.js`) | done (100 iterations); results in `results/published/` |
+| Mainnet: cost, gateway latency, DID publication (Turbo), end-to-end verification in both formats | done; results in `results/published/` |
+| Mainnet: ArNS mapping (`04-arns-update.js`) | **not yet run** (see point 2); latency and verification were measured by transaction id |
 
 Known points:
 1. `@digitalbazaar/bbs-signatures` **3.1.0** uses `disclosedMessages` (not `messages`) in `verifyProof`; this is handled in `src/bbs.js`, the single place to adapt to library changes.
@@ -32,11 +32,9 @@ Known points:
    `Error: Knex: run $ npm install sqlite3 --save  Could not locate the bindings file` (Node v24.22.1, Windows 11 x64, bindings searched under `node_modules\sqlite3\...`, including `lib\binding\node-v137-win32-x64`).
    The unit tests do not depend on ArLocal and pass. Untested ideas: `npm rebuild sqlite3`, or running the e2e tests under a Node LTS release (note that the published benchmark ran on Node v24.22.1).
    Consequence: publishing, **key rotation** and status-list publication are implemented but **not validated end to end**.
-5. **`bbs-2023` change not yet executed.** The new code was written against the source of `@digitalbazaar/bbs-2023-cryptosuite` 2.x,
-   `@digitalbazaar/data-integrity` 2.x and `jsonld-signatures` 11.x, but has not been run yet. After pulling, run
-   `npm install` (this also updates `package-lock.json`) and `npm run test:unit`.
-6. The published mainnet measurements (`results/published/`) were made with the **raw** format. Re-run
-   `npm run mainnet:verify -- --format bbs-2023 ...` for numbers with the new format.
+5. **Mainnet results by format.** `e2e-verify-2026-11-16*` used the raw format. The back-to-back comparison of 3 December
+   (`e2e-verify-raw-*` and `e2e-verify-bbs-2023-*`, 30 runs each, same DID document) gives a median verifier time of
+   354 ms (raw) vs. 443 ms (`bbs-2023`), i.e. +25 %; proof derivation 101 ms vs. 179 ms.
 
 ## Setup
 
