@@ -9,3 +9,4 @@ results/issuer-keys.json
 results/*.csv
 results/*.json
 !results/.gitkeep
+logs/
