@@ -1,24 +1,28 @@
 # arweave-idm
 
 Research prototype accompanying *"Towards an Identity Management Solution on Arweave"*
-(Dragnoiu & Olimid). It implements the paper's three-phase flow with an up-to-date BBS library
+(Dragnoiu & Olimid). It implements the paper's three-phase flow with an up-to-date BBS library,
+issues **W3C Verifiable Credentials 2.0 secured with the Data Integrity `bbs-2023` cryptosuite**,
 and adds tests and measurement tooling.
 
 | Phase | What | Where |
 |---|---|---|
 | 1 Setup | Issuer BBS key pair, DID document, store on Arweave, ArNS mapping | `src/bbs.js`, `src/did.js`, `src/arweave.js`, `src/arns.js` |
-| 2 Credentials | BBS-signed attribute credential, zero-knowledge selective disclosure | `src/credential.js` |
+| 2 Credentials | W3C VC 2.0 + `bbs-2023` Data Integrity proof, zero-knowledge selective disclosure | `src/credential.js`, `src/documentLoader.js` |
 | 3 Verification | ArNS → gateway **quorum** → DID doc → key → proof check | `src/resolve.js` |
 | Extra | Revocation status list (bitstring) | `src/status.js` |
+| Baseline | Raw BBS over `key:value` messages (previous format, kept for comparison) | `src/credential-raw.js` |
 
 ## Status
 
 | Component | State |
 |---|---|
-| Unit tests (BBS, DID document, status list, gateway quorum) | 18/18 pass (Node v24.22.1, Windows 11) |
+| Unit tests (`bbs-2023` credentials, raw BBS baseline, DID document, status list, gateway quorum, verifier path for both formats) | **33/33 pass** (Node v24.22.1, Windows 11) |
 | End-to-end test on ArLocal (`npm run test:e2e`) | **fails** on Node v24.22.1 / Windows 11 (x64): ArLocal cannot start, its native `sqlite3` binding is missing (`Could not locate the bindings file`); not resolved, see point 4 |
-| Cryptographic benchmark | done; results in `results/published/`, figures in `figures/` |
-| Mainnet scripts (`scripts/mainnet/`) | written, **not yet run** |
+| Cryptographic benchmark, raw BBS (`bench/crypto.js`) | done; results in `results/published/`, figures in `figures/` |
+| Credential benchmark, `bbs-2023` (`bench/vc.js`) | done (100 iterations); results in `results/published/` |
+| Mainnet: cost, gateway latency, DID publication (Turbo), end-to-end verification in both formats | done; results in `results/published/` |
+| Mainnet: ArNS mapping (`04-arns-update.js`) | **not yet run** (see point 2); latency and verification were measured by transaction id |
 
 Known points:
 1. `@digitalbazaar/bbs-signatures` **3.1.0** uses `disclosedMessages` (not `messages`) in `verifyProof`; this is handled in `src/bbs.js`, the single place to adapt to library changes.
@@ -28,6 +32,9 @@ Known points:
    `Error: Knex: run $ npm install sqlite3 --save  Could not locate the bindings file` (Node v24.22.1, Windows 11 x64, bindings searched under `node_modules\sqlite3\...`, including `lib\binding\node-v137-win32-x64`).
    The unit tests do not depend on ArLocal and pass. Untested ideas: `npm rebuild sqlite3`, or running the e2e tests under a Node LTS release (note that the published benchmark ran on Node v24.22.1).
    Consequence: publishing, **key rotation** and status-list publication are implemented but **not validated end to end**.
+5. **Mainnet results by format.** `e2e-verify-2026-11-16*` used the raw format. The back-to-back comparison of 3 December
+   (`e2e-verify-raw-*` and `e2e-verify-bbs-2023-*`, 30 runs each, same DID document) gives a median verifier time of
+   354 ms (raw) vs. 443 ms (`bbs-2023`), i.e. +25 %; proof derivation 101 ms vs. 179 ms.
 
 ## Setup
 
@@ -35,7 +42,8 @@ Known points:
 node -v        # >= 20
 npm install
 npm test       # unit tests + e2e on ArLocal (starts a local Arweave-like node on :1985)
-npm run bench:crypto
+npm run bench:crypto   # raw BBS primitives
+npm run bench:vc       # whole bbs-2023 credentials (canonicalization included)
 ```
 
 ## Library change vs. the paper
@@ -43,16 +51,56 @@ npm run bench:crypto
 | Paper | This repo |
 |---|---|
 | `@mattrglobal/bbs-signatures` (BBS+ over Ursa, pre-standard) | `@digitalbazaar/bbs-signatures` 3.1.0 (IETF CFRG BBS draft, ciphersuite `BLS12-381-SHA-256`) |
-| `Bls12381G2Key2020`, `BbsBlsSignature2020` | `Multikey` (multibase, multicodec `0xeb01`) + a plain attribute-level BBS proof |
+| `Bls12381G2Key2020`, `BbsBlsSignature2020` | `Multikey` (multibase, multicodec `0xeb01`) + `DataIntegrityProof` with cryptosuite **`bbs-2023`** (W3C *Data Integrity BBS Cryptosuites v1.0*) |
 | every participant generates BBS keys | **only the issuer** has a BBS key pair |
 | presentation reveals via `blsCreateProof` | `deriveProof` with the verifier nonce as *presentation header* |
 | single gateway (`ar-io.dev`) | N gateways, `minAgree` quorum on the returned document |
 
+## Credential format (`bbs-2023`)
+
+`src/credential.js` issues a W3C VC 2.0:
+
+```json
+{
+  "@context": ["https://www.w3.org/ns/credentials/v2", { "@protected": true, "IdentityCredential": "urn:arweave-idm:vocab#IdentityCredential", "age": "urn:arweave-idm:vocab#age" }],
+  "type": ["VerifiableCredential", "IdentityCredential"],
+  "issuer": "did:arweave:<wallet>",
+  "credentialSubject": { "name": "Alice", "age": "25" },
+  "proof": { "type": "DataIntegrityProof", "cryptosuite": "bbs-2023", "verificationMethod": "did:arweave:<wallet>#keys-1", "proofPurpose": "assertionMethod", "proofValue": "u..." }
+}
+```
+
+* **Signing.** The credential is canonicalized with RDFC-1.0 into N-Quads. Statements selected by the
+  mandatory pointers (default `/issuer`) are hashed into the BBS header; every other statement is one BBS message.
+* **Presentation.** `createPresentation({ credential, revealKeys, nonce })` derives a credential that
+  contains only the mandatory statements and the chosen `credentialSubject` attributes. The verifier's
+  nonce is bound as the BBS *presentation header*.
+* **Verification.** `verifyPresentation({ presentation, didDocument, nonce })` uses `jsonld-signatures`
+  with an **offline** document loader (`src/documentLoader.js`): contexts come from pinned npm packages,
+  and the issuer DID document is the one resolved through the gateway quorum. The key must be listed in
+  `assertionMethod`, and `proof.verificationMethod` must belong to `issuer`.
+* **Interoperability.** Because this is the standard cryptosuite, any conforming `bbs-2023` verifier can
+  check these credentials, provided it can resolve `did:arweave` (or is given the DID document).
+
+Privacy rules that follow from the `bbs-2023` selection algorithm (enforced or documented in the code):
+* A non-blank-node `id` on any object you disclose from is **always disclosed**. A credential `id` or a
+  `credentialSubject.id` would appear in every presentation and make them linkable; both are optional
+  and omitted by default (a test documents this behaviour).
+* `type` values are always disclosed.
+* No `proof.created` is set: the derived proof copies the base proof's options, so a timestamp would be
+  identical across presentations.
+
+The previous raw format (`src/credential-raw.js`, proof type `BbsAttributeSignature`) is kept as a baseline:
+`bench/crypto.js` measures it, and `verifyViaArweave(..., { format: 'raw' })` still accepts it.
+
 ## Tests
 
-* `test/unit/` — BBS round-trip, selective disclosure, negative cases (wrong nonce, tampered value,
-  other issuer key, forged issuer field), DID document/multikey, status list, gateway quorum with
-  stubbed gateways (including an attacker-controlled gateway set).
+* `test/unit/credential.test.js` — `bbs-2023`: VC shape, selective disclosure, mandatory-only disclosure,
+  negative cases (wrong nonce, tampered value, re-added hidden attribute, other issuer key, forged issuer,
+  key not in `assertionMethod`, base credential presented as a derived one), unlinkability smoke test,
+  disclosure of ids.
+* `test/unit/` (other files) — raw BBS baseline (same cases), DID document/multikey, status list, gateway
+  quorum with stubbed gateways (including an attacker-controlled gateway set), verifier path for both formats.
 * `test/e2e/arlocal.test.js` — publish DID doc to ArLocal, resolve, verify, **key rotation**
   (new tx + pointer update; old tx remains retrievable), status list round-trip.
   ArLocal has no ArNS layer: a `Map` stands in for the name → tx pointer.
@@ -95,6 +143,15 @@ Observations (least-squares fits on the medians, see `figures/fits.txt`):
 
 These numbers are from one machine and one library; the absolute values will differ elsewhere.
 
+### A2. Whole credentials, `bbs-2023` (local, no network)
+```bash
+npm run bench:vc -- --iters 50 --sizes 2,4,8,16,32,64
+```
+Same interleaved method as A, but each operation is the full `issueCredential` / `createPresentation` /
+`verifyPresentation` call, so JSON-LD expansion, RDFC-1.0 canonicalization, HMAC blank-node relabelling and
+CBOR encoding are included. Comparing A and A2 gives the cost of W3C conformance. Also records the size of
+the decoded `proofValue` and of the credential JSON.
+
 ### B. Arweave mainnet (run on **your** machine)
 Order matters. Everything except 03/04 is read-only.
 
@@ -114,7 +171,8 @@ WALLET_PATH=./wallet.json npm run mainnet:arns -- --name myissuer --process <ANT
 npm run mainnet:latency -- --tx <TXID> --name myissuer --runs 30
 
 # 5. Full verifier path (resolve via quorum + verify) with per-step timings:
-npm run mainnet:verify -- --name myissuer --runs 30
+npm run mainnet:verify -- --name myissuer --runs 30                    # bbs-2023 (default)
+npm run mainnet:verify -- --name myissuer --runs 30 --format raw       # previous raw format
 ```
 
 Use a **dedicated, low-balance wallet**. Wallet files and `results/issuer-keys.json` are git-ignored;
@@ -126,8 +184,10 @@ environment block from the `.json` files; state the AR/USD rate and date used fo
 
 ## Limitations (also candidate content for the paper)
 
-* **Not W3C `bbs-2023` Data Integrity.** Attributes are signed as raw BBS messages (`BbsAttributeSignature`),
-  without JSON-LD canonicalization. For conformance use a Data Integrity implementation of `bbs-2023`.
+* **Custom vocabulary.** `age` and `IdentityCredential` are defined in an inline context under a placeholder
+  URN namespace (`urn:arweave-idm:vocab#`). A deployment should use IRIs it controls (or an existing vocabulary).
+* **Only flat attributes.** `revealKeys` selects top-level `credentialSubject` properties; nested claims need
+  explicit JSON pointers.
 * **No holder binding.** The nonce prevents replay but not transfer of a credential to another holder.
   Needs a holder secret or BBS pseudonyms.
 * **Exact values only.** BBS reveals `age:25`, not "over 18". Predicates need issuer-defined claims or a zk-SNARK variant.
