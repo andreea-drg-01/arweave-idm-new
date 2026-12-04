@@ -18,7 +18,7 @@ and adds tests and measurement tooling.
 | Component | State |
 |---|---|
 | Unit tests (`bbs-2023` credentials, raw BBS baseline, DID document, status list, gateway quorum, verifier path for both formats) | **33/33 pass** (Node v24.22.1, Windows 11) |
-| End-to-end test on ArLocal (`npm run test:e2e`) | **fails** on Node v24.22.1 / Windows 11 (x64): ArLocal cannot start, its native `sqlite3` binding is missing (`Could not locate the bindings file`); not resolved, see point 4 |
+| End-to-end test on ArLocal (`npm run test:e2e`) | **3/3 pass** (Node v24.22.1, Windows 11 x64) after allowing the `sqlite3` install script (see point 4) |
 | Cryptographic benchmark, raw BBS (`bench/crypto.js`) | done; results in `results/published/`, figures in `figures/` |
 | Credential benchmark, `bbs-2023` (`bench/vc.js`) | done (100 iterations); results in `results/published/` |
 | Mainnet: cost, gateway latency, DID publication (Turbo), end-to-end verification in both formats | done; results in `results/published/` |
@@ -28,10 +28,12 @@ Known points:
 1. `@digitalbazaar/bbs-signatures` **3.1.0** uses `disclosedMessages` (not `messages`) in `verifyProof`; this is handled in `src/bbs.js`, the single place to adapt to library changes.
 2. **ArNS signer.** The ar.io docs now describe Solana-based wallets/ANTs for some flows and mark `setRecord` as deprecated. `scripts/mainnet/04-arns-update.js` uses the legacy `ArweaveSigner(jwk)` and must be adapted to the network/ANT you actually own. `src/arns.js` already prefers `setBaseNameRecord`.
 3. `@ar.io/sdk` is **not** listed in `package.json`: it pulls a dependency from a git URL (`avsc`) that npm may refuse (`EALLOWGIT`). It is only needed by `scripts/mainnet/04-arns-update.js` and `src/arns.js`; install it separately if you use ArNS (`npm install @ar.io/sdk --allow-git=all`, after reviewing what it fetches).
-4. `arlocal` has the same git-dependency issue (`npm install -D arlocal --allow-git=all`). After installing it, all three e2e tests fail at start-up with
-   `Error: Knex: run $ npm install sqlite3 --save  Could not locate the bindings file` (Node v24.22.1, Windows 11 x64, bindings searched under `node_modules\sqlite3\...`, including `lib\binding\node-v137-win32-x64`).
-   The unit tests do not depend on ArLocal and pass. Untested ideas: `npm rebuild sqlite3`, or running the e2e tests under a Node LTS release (note that the published benchmark ran on Node v24.22.1).
-   Consequence: publishing, **key rotation** and status-list publication are implemented but **not validated end to end**.
+4.4. `arlocal` has the same git-dependency issue (`npm install -D arlocal --allow-git=all`). Its native `sqlite3` dependency
+   needs an install script, which npm blocks by default; without it ArLocal fails at start-up with
+   `Could not locate the bindings file`. Fix: `npm install-scripts approve sqlite3`, then `npm rebuild sqlite3`
+   (the approval is stored in `package.json`). With this, all three e2e tests pass (Node v24.22.1, Windows 11 x64):
+   publishing, **key rotation** and status-list publication are validated end to end on a local node, with a simulated
+   ArNS pointer. The update of a real ArNS name is not tested.
 5. **Mainnet results by format.** `e2e-verify-2026-11-16*` used the raw format. The back-to-back comparison of 3 December
    (`e2e-verify-raw-*` and `e2e-verify-bbs-2023-*`, 30 runs each, same DID document) gives a median verifier time of
    354 ms (raw) vs. 443 ms (`bbs-2023`), i.e. +25 %; proof derivation 101 ms vs. 179 ms.
